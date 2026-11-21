@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mood</title>
+<meta name="theme-color" content="#7c4dc4">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; font-family: system-ui, sans-serif; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #5f6368; }
+  a { background: #7c4dc4; color: #fff; padding: 12px 22px; border-radius: 22px; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<main><div id="msg">Opening Mood…</div><a href="https://script.google.com/macros/s/AKfycbyypL3xNIOzj_mq_BOH91fyG-3PGP-8WlI8gidMqNTLl98gSeYq-v0Xcr88fxoyU9E/exec">Open Mood</a></main>
+<script>
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  // Installed app: go straight to the Mood app (it runs on Google, signed in as you).
+  // In a normal Chrome tab: stay here so you can install it (Chrome menu > Install app / Add to home screen).
+  var installed = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches;
+  if (!installed) document.getElementById('msg').innerHTML = 'To install: Chrome menu <b>&#8942;</b> &rarr; <b>Add to home screen</b> &rarr; <b>Install</b>';
+  else setTimeout(function () { location.replace('https://script.google.com/macros/s/AKfycbyypL3xNIOzj_mq_BOH91fyG-3PGP-8WlI8gidMqNTLl98gSeYq-v0Xcr88fxoyU9E/exec'); }, 300);
+</script>
+</body>
+</html>
