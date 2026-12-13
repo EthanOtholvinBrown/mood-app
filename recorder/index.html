@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mood Recorder</title>
+<meta name="theme-color" content="#7c4dc4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Recorder">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root { --acc:#7c4dc4; --ink:#1d1d1f; --mute:#6e6e73; --bg:#fff; --card:#f4f2ee; --line:#e3e0da; --bad:#c0392b }
+  @media (prefers-color-scheme: dark) { :root { --ink:#f2f2f4; --mute:#9a9aa1; --bg:#141416; --card:#1f1f22; --line:#323237 } }
+  * { box-sizing: border-box }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, system-ui, Roboto, sans-serif }
+  main { max-width: 520px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)) }
+  h1 { font-size: 26px; margin: 0 0 4px }
+  .sub { color: var(--mute); font-size: 14px }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 14px 0 }
+  .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px 14px; font: inherit; font-weight: 600; background: var(--acc); color: #fff; margin-top: 10px; text-align: center; text-decoration: none }
+  .btn.ghost { background: transparent; color: var(--acc); border: 1px solid var(--line) }
+  .btn.rec { background: #d33; font-size: 18px; padding: 18px }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line) }
+  .row:first-of-type { border-top: 0 }
+  .row audio { width: 100%; height: 36px }
+  .chip { border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 14px }
+  input { width: 100%; font: inherit; font-size: 20px; letter-spacing: 2px; text-transform: uppercase; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 6px }
+  .big { font-size: 44px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; margin: 8px 0 }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #d33; animation: bl 1s infinite; margin-right: 6px }
+  @keyframes bl { 50% { opacity: .2 } }
+  .err { color: var(--bad); font-size: 14px; margin-top: 6px }
+  #bar { position: fixed; top: 0; left: 0; right: 0; height: 4px; z-index: 20; opacity: 0; transition: opacity .25s; background: rgba(124,77,196,.15) }
+  #bar.on { opacity: 1 }
+  #bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--acc); transition: width .25s linear }
+  [hidden] { display: none !important }
+</style>
+</head>
+<body>
+<div id="bar"><i></i></div>
+<main>
+  <h1>Mood Recorder</h1>
+  <div class="sub" id="msg">Getting ready…</div>
+
+  <!-- The recorder. Works with or without internet. -->
+  <section id="recBox" hidden>
+    <div class="card">
+      <div id="recIdle">
+        <div class="sub">Each recording is kept on this phone, then added to Mood as its own voice-only entry at the time you recorded it, right away if you have internet, or the next time you open this with internet. You can add a score to it in Mood after.</div>
+        <button class="btn rec" id="recBtn">🎙 Record</button>
+      </div>
+      <div id="recOn" hidden>
+        <div class="big"><span class="dot"></span><span id="recT">0:00</span></div>
+        <button class="btn" id="stopBtn">■ Stop and keep</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="waitBox" hidden>
+    <div class="card"><b id="waitTitle">Waiting to be saved</b><div id="waitList"></div></div>
+  </section>
+
+  <!-- One-time setup: the code that lets this launcher hand recordings to your Mood Tracker. -->
+  <section id="codeBox" hidden>
+    <div class="card">
+      <b>Offline recording code</b>
+      <div class="sub">Type the code Claude gave you. You only need to do this once.</div>
+      <input id="codeIn" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="XXXXXXXXXX">
+      <div class="err" id="codeErr"></div>
+      <button class="btn" id="codeBtn">Save code</button>
+    </div>
+  </section>
+
+  <section id="actions">
+    <a class="btn" id="openBtn" href="#">Open Mood</a>
+        <button class="btn ghost" id="retryBtn" hidden>Try again</button>
+  </section>
+</main>
+
+<script>
+var APP = 'https://script.google.com/macros/s/AKfycbyypL3xNIOzj_mq_BOH91fyG-3PGP-8WlI8gidMqNTLl98gSeYq-v0Xcr88fxoyU9E/exec';
+var UP = 'UPLOAD_URL'; // the "Mood Upload" web app (filled in when it's deployed)
+var installed = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: minimal-ui)').matches || navigator.standalone === true;
+function $(id) { return document.getElementById(id) }
+function show(id, on) { $(id).hidden = !on }
+function msg(t) { $('msg').innerHTML = t }
+function pad(n) { return ('0' + n).slice(-2) }
+function fmtT(s) { return Math.floor(s / 60) + ':' + pad(s % 60) }
+function kb(n) { return n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' KB' : (n / 1e6).toFixed(1) + ' MB' }
+function getKey() { try { return localStorage.getItem('moodUpKey') || '' } catch (e) { return '' } }
+function setKey(k) { try { localStorage.setItem('moodUpKey', k) } catch (e) {} }
+$('openBtn').href = APP;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+
+/* ---------- Recordings kept on this phone (IndexedDB) ---------- */
+var DB = null, RECS = [];
+function db(cb) {
+  if (DB) return cb(DB);
+  try {
+    var rq = indexedDB.open('moodOffline', 1);
+    rq.onupgradeneeded = function () { rq.result.createObjectStore('recs', { keyPath: 'rid' }) };
+    rq.onsuccess = function () { DB = rq.result; cb(DB) };
+    rq.onerror = function () { cb(null) };
+  } catch (e) { cb(null) }
+}
+function put(r, cb) { db(function (d) { if (!d) return cb && cb(false); try { var t = d.transaction('recs', 'readwrite'); t.objectStore('recs').put(r); t.oncomplete = function () { cb && cb(true) }; t.onerror = function () { cb && cb(false) } } catch (e) { cb && cb(false) } }) }
+function del(rid, cb) { db(function (d) { if (!d) return cb && cb(); try { var t = d.transaction('recs', 'readwrite'); t.objectStore('recs').delete(rid); t.oncomplete = function () { cb && cb() } } catch (e) { cb && cb() } }) }
+function loadRecs(cb) { db(function (d) { if (!d) { RECS = []; return cb() } try { var rq = d.transaction('recs').objectStore('recs').getAll(); rq.onsuccess = function () { RECS = (rq.result || []).filter(function (r) { return r.blob && r.blob.size }).sort(function (a, b) { return a.rid < b.rid ? -1 : 1 }); cb() }; rq.onerror = function () { RECS = []; cb() } } catch (e) { RECS = []; cb() } }) }
+
+function drawWaiting() {
+  show('waitBox', RECS.length > 0);
+  $('waitTitle').textContent = RECS.length === 1 ? '1 recording waiting to be saved to Mood' : RECS.length + ' recordings waiting to be saved to Mood';
+  $('waitList').innerHTML = RECS.map(function (r) {
+    return '<div class="row"><div style="flex:1">' + r.date + ' ' + r.time + ' · ' + fmtT(r.secs || 0) + ' · ' + kb(r.blob.size) + (r.partial ? ' (cut off)' : '') + '</div>' +
+      '<button class="chip" onclick="play(\'' + r.rid + '\',this)">▶ Play</button><button class="chip" onclick="drop(\'' + r.rid + '\',this)">Delete</button></div>';
+  }).join('');
+}
+function play(rid, btn) { var r = RECS.filter(function (x) { return x.rid === rid })[0]; if (!r) return; var a = document.createElement('audio'); a.controls = true; a.src = URL.createObjectURL(r.blob); btn.parentNode.appendChild(a); btn.remove(); a.play().catch(function () {}) }
+function drop(rid, btn) { if (!btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = 'Delete for good?'; return } del(rid, function () { loadRecs(drawWaiting) }) }
+
+/* ---------- Recorder ---------- */
+var REC = null;
+function startRec() {
+  if (REC) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return msg('This phone can\'t record here. Open Mood when you\'re back online.');
+  navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (st) {
+    var mr; try { mr = new MediaRecorder(st, { audioBitsPerSecond: 32000 }) } catch (e) { mr = new MediaRecorder(st) }
+    var now = new Date(), rid = 'r' + now.getTime();
+    var R = { mr: mr, st: st, chunks: [], secs: 0, rec: { rid: rid, date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()), time: pad(now.getHours()) + ':' + pad(now.getMinutes()), at: now.toISOString(), mime: '', blob: null, secs: 0, partial: true } };
+    REC = R;
+    // Saves what's been recorded so far every few seconds, so nothing is lost if the app is closed mid-recording.
+    mr.ondataavailable = function (e) { if (!e.data || !e.data.size) return; R.chunks.push(e.data); R.rec.mime = R.rec.mime || e.data.type || mr.mimeType || 'audio/webm'; R.rec.blob = new Blob(R.chunks, { type: R.rec.mime }); R.rec.secs = R.secs; put(R.rec) };
+    mr.onstop = function () {
+      st.getTracks().forEach(function (t) { t.stop() }); clearInterval(R.t); REC = null;
+      R.rec.mime = R.rec.mime || mr.mimeType || 'audio/webm'; R.rec.blob = new Blob(R.chunks, { type: R.rec.mime }); R.rec.secs = R.secs; R.rec.partial = false;
+      show('recOn', false); show('recIdle', true);
+      if (!R.rec.blob.size) { del(R.rec.rid); return msg('The recording was empty.') }
+      put(R.rec, function (ok) { msg(ok ? 'Saved on this phone.' : 'Couldn\'t store the recording on this phone.'); loadRecs(function () { drawWaiting(); if (ok) start() }) });
+    };
+    mr.start(2000);
+    R.t = setInterval(function () { R.secs++; $('recT').textContent = fmtT(R.secs) }, 1000);
+    $('recT').textContent = '0:00'; show('recIdle', false); show('recOn', true);
+  }).catch(function () { msg('The microphone is blocked. Allow it for Mood in your phone\'s settings, then try again.') });
+}
+$('recBtn').onclick = startRec;
+$('stopBtn').onclick = function () { if (REC) REC.mr.stop() };
+document.addEventListener('visibilitychange', function () { if (document.hidden && REC) REC.mr.requestData && REC.mr.requestData() });
+
+/* ---------- Progress bar ---------- */
+function bar(f) { var b = $('bar'); if (f == null) { b.firstChild.style.width = '100%'; setTimeout(function () { b.classList.remove('on') }, 350); return } b.classList.add('on'); b.firstChild.style.width = Math.round(f * 100) + '%' }
+
+/* ---------- Online check and upload ---------- */
+function online(cb) {
+  if (navigator.onLine === false) return cb(false);
+  var done = false, t = setTimeout(function () { if (!done) { done = true; cb(false) } }, 5000);
+  fetch('https://script.google.com/favicon.ico?' + Date.now(), { mode: 'no-cors', cache: 'no-store' })
+    .then(function () { if (!done) { done = true; clearTimeout(t); cb(true) } }, function () { if (!done) { done = true; clearTimeout(t); cb(false) } });
+}
+function post(body, ms) {
+  var ctl = window.AbortController ? new AbortController() : null, t = ctl && setTimeout(function () { ctl.abort() }, ms);
+  return fetch(UP, { method: 'POST', body: JSON.stringify(body), signal: ctl && ctl.signal, redirect: 'follow' })
+    .then(function (r) { return r.json() }).then(function (j) { clearTimeout(t); return j }, function (e) { clearTimeout(t); throw e });
+}
+function b64(blob) { return new Promise(function (ok, bad) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1]) }; r.onerror = bad; r.readAsDataURL(blob) }) }
+
+function uploadAll(cb) {
+  var list = RECS.slice(), i = 0, failed = 0;
+  function next() {
+    if (i >= list.length) { bar(null); return loadRecs(function () { drawWaiting(); cb(failed) }) }
+    var r = list[i], n = list.length;
+    msg('Saving offline recording ' + (i + 1) + ' of ' + n + ' to Mood…'); bar((i + 0.15) / n);
+    var slow = setInterval(function () { var w = parseFloat($('bar').firstChild.style.width) / 100; if (w < (i + 0.9) / n) bar(w + 0.02 / n) }, 300);
+    b64(r.blob).then(function (s) { return post({ key: getKey(), rid: r.rid, mime: r.mime, date: r.date, time: r.time, b64: s }, 120000) })
+      .then(function (j) {
+        clearInterval(slow);
+        if (j && j.ok) { i++; bar(i / n); del(r.rid, next) }
+        else if (j && j.badKey) { bar(null); askCode('That code didn\'t work. Check it and try again.'); cb(-1) }
+        else { failed++; i++; next() }
+      }, function () { clearInterval(slow); failed++; i++; next() });
+  }
+  next();
+}
+
+function askCode(err) { show('codeBox', true); $('codeErr').textContent = err || ''; $('codeIn').value = getKey() }
+$('codeBtn').onclick = function () {
+  var k = $('codeIn').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (k.length < 8) return $('codeErr').textContent = 'The code is 10 letters and numbers.';
+  $('codeErr').textContent = 'Checking…';
+  post({ key: k, check: true }, 20000).then(function (j) {
+    if (j && j.ok) { setKey(k); show('codeBox', false); start() }
+    else $('codeErr').textContent = j && j.error === 'wrong code' ? 'That code didn\'t work.' : (j && j.error) || 'Couldn\'t check it.';
+  }, function () { $('codeErr').textContent = 'Couldn\'t reach Google. Check your internet.' });
+};
+
+/* ---------- Start ---------- */
+var BUSY = false;
+function start() {
+  if (BUSY || REC) return;
+  show('retryBtn', false); show('recBox', true);
+  loadRecs(function () {
+    drawWaiting();
+    if (!RECS.length) return msg(installed ? 'Tap Record. Works with or without internet.' : 'To put this on your home screen: tap <b>Share</b> &rarr; <b>Add to Home Screen</b>.');
+    msg('Checking for internet…');
+    online(function (ok) {
+      if (!ok) { msg('No internet right now. Your recordings are safe on this phone and will be sent when you\'re back online.'); show('retryBtn', true); return }
+      if (UP === 'UPLOAD_URL') return msg('Recordings can\'t be sent yet (setup isn\'t finished). They\'re safe on this phone.');
+      if (!getKey()) { msg('Before your recordings can go into Mood, enter your code below.'); return askCode() }
+      BUSY = true;
+      uploadAll(function (failed) {
+        BUSY = false;
+        if (failed < 0) return;
+        if (failed) { msg(failed + ' recording' + (failed > 1 ? 's' : '') + ' couldn\'t be sent yet. ' + (failed > 1 ? 'They stay' : 'It stays') + ' on this phone and will be tried again.'); show('retryBtn', true); return }
+        msg('Saved to Mood. ✓ Open Mood to add a score.');
+      });
+    });
+  });
+}
+$('retryBtn').onclick = start;
+window.addEventListener('online', function () { start() });
+document.addEventListener('visibilitychange', function () { if (!document.hidden) start() });
+start();
+</script>
+</body>
+</html>
