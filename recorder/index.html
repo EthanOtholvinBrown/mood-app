@@ -125,7 +125,10 @@ var REC = null;
 function startRec() {
   if (REC) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return msg('This phone can\'t record here. Open Mood when you\'re back online.');
-  navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (st) {
+  // Simple microphone settings first (iPhone can refuse fancier ones), with a plain retry.
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+    .catch(function (e) { if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e; return navigator.mediaDevices.getUserMedia({ audio: true }) })
+    .then(function (st) {
     var mr; try { mr = new MediaRecorder(st, { audioBitsPerSecond: 32000 }) } catch (e) { mr = new MediaRecorder(st) }
     var now = new Date(), rid = 'r' + now.getTime();
     var R = { mr: mr, st: st, chunks: [], secs: 0, rec: { rid: rid, date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()), time: pad(now.getHours()) + ':' + pad(now.getMinutes()), at: now.toISOString(), mime: '', blob: null, secs: 0, partial: true } };
@@ -142,7 +145,11 @@ function startRec() {
     mr.start(2000);
     R.t = setInterval(function () { R.secs++; $('recT').textContent = fmtT(R.secs) }, 1000);
     $('recT').textContent = '0:00'; show('recIdle', false); show('recOn', true);
-  }).catch(function () { msg('The microphone is blocked. Allow it for Mood in your phone\'s settings, then try again.') });
+  }).catch(function (e) {
+    var n = e && e.name || '';
+    if (n === 'NotAllowedError' || n === 'SecurityError') msg('Your iPhone blocked the microphone for this page (' + n + '). To allow it: open <b>Settings &rarr; Apps &rarr; Safari &rarr; Microphone</b> and choose <b>Ask</b> or <b>Allow</b>. Then close the Recorder fully (swipe it away), open it again and tap Record. When it asks, tap <b>Allow</b>.');
+    else msg('The microphone couldn\'t start (' + (n || 'unknown') + '). Close the Recorder fully, open it again and try once more.');
+  });
 }
 $('recBtn').onclick = startRec;
 $('stopBtn').onclick = function () { if (REC) REC.mr.stop() };
